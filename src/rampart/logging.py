@@ -9,13 +9,23 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import TextIO
 
 import structlog
 
 _CONFIGURED = False
 
 
-def configure_logging(fmt: str = "console", level: str = "INFO", log_file: Path | None = None) -> None:
+def configure_logging(
+    fmt: str = "console",
+    level: str = "INFO",
+    log_file: Path | None = None,
+    *,
+    stream: TextIO | None = None,
+    console_level: str | None = None,
+) -> None:
+    """`level` filters every event; `console_level` raises the bar for the console alone (the CLI keeps the
+    terminal to warnings while the log file stays complete), and `stream` is where the console writes."""
     global _CONFIGURED
     shared = [
         structlog.contextvars.merge_contextvars,
@@ -35,7 +45,9 @@ def configure_logging(fmt: str = "console", level: str = "INFO", log_file: Path 
         root.removeHandler(h)
     root.setLevel(level.upper())
 
-    console = logging.StreamHandler(sys.stdout)
+    console = logging.StreamHandler(stream or sys.stdout)
+    if console_level:
+        console.setLevel(console_level.upper())
     console.setFormatter(
         structlog.stdlib.ProcessorFormatter(
             processors=[
