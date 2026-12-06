@@ -98,7 +98,6 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["E501"]   # the formatter owns line length; long prompt and docstring lines stay readable
-per-file-ignores = { "src/rampart/api/routers/guardrails.py" = ["F401"] }
 
 [tool.ruff.lint.isort]
 known-first-party = ["rampart"]

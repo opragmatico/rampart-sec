@@ -30,14 +30,15 @@ Design: [docs/DESIGN.md](docs/DESIGN.md). Guardrail flows: [docs/GUARDRAIL_FLOWS
 ```bash
 python3.13 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 cp .env.example .env            # fill in OPENAI_API_KEY and RAMPART_AUTH_TOKEN (TAVILY_API_KEY for advisory search)
-.venv/bin/rampart index         # embeds the six PDFs into Qdrant local mode under var/qdrant (~5 s of API time)
-.venv/bin/rampart serve         # http://127.0.0.1:8765 — interactive docs at /docs
+.venv/bin/python -m rampart.api # http://127.0.0.1:8765 — interactive docs at /docs
 ```
 
-Then, with `TOKEN` set to your `RAMPART_AUTH_TOKEN`:
+Then, with `TOKEN` set to your `RAMPART_AUTH_TOKEN`, index the corpus once (it embeds the six PDFs into Qdrant
+local mode under `var/qdrant`, about 5 s of API time; a second call skips unchanged documents) and ask:
 
 ```bash
-curl -s localhost:8765/readyz
+curl -s -X POST localhost:8765/v1/corpus/index -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}'
+curl -s localhost:8765/readyz   # 200 once the corpus is indexed
 curl -s -X POST localhost:8765/v1/triage -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"query": "Triage CVE-2026-85706 for our environment: are we affected, how urgent is it, what does policy require?"}' | jq .
 ```
@@ -49,17 +50,24 @@ When the question asks for action ("…and open the tickets our policy requires"
 proposed tickets, and the operator decides:
 
 ```bash
+curl -s -X POST localhost:8765/v1/triage -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"query": "Triage CVE-2026-72898 across all our systems and open the remediation ticket(s) our policy requires.", "thread_id": "ops-42"}' | jq .approval
 curl -s -X POST localhost:8765/v1/triage/ops-42/resume -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"approve_all": true}' | jq .answer
 curl -s localhost:8765/v1/tickets -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
-The same flow from the terminal: `rampart triage "..."` prompts for the approval.
+To decline, send `{"approved": [false], "reason": "…"}` (one flag per proposed ticket, in order): the agent is
+told the ticket was declined and why, and reports it as such. A follow-up question on the same `thread_id`
+continues the conversation; a thread waiting for a decision takes no new question (409) until it is resumed.
 
 ## The API
 
-Everything under `/v1` and the MCP endpoint need `Authorization: Bearer $RAMPART_AUTH_TOKEN`; the health
-endpoints and `/docs` are open.
+`python -m rampart.api` serves it on `RAMPART_HOST:RAMPART_PORT` (or `uvicorn --factory rampart.api.app:create_app`).
+The service refuses to start without `RAMPART_AUTH_TOKEN`. Everything under `/v1` and the MCP endpoint need
+`Authorization: Bearer $RAMPART_AUTH_TOKEN`; the health endpoints and `/docs` are open. The lifespan opens one
+agent runner with its in-process tools and shares it; at most `RAMPART_MAX_CONCURRENT_RUNS` agent runs are
+served at once, and runs on one thread never overlap.
 
 | Method and path | What it does |
 |---|---|
@@ -74,12 +82,15 @@ endpoints and `/docs` are open.
 | `POST /v1/guardrails/score` · `/scan` · `/output-check` | Probe the deterministic guard layers: signature score of a question, tool-guard scan and redaction of a text, the output guard's redaction, softening and citation parse |
 | `POST /v1/policy/evaluate` | Severity, priority, deadline and due date under the policy for given evidence |
 | `GET /v1/evals/guardrail[?llm=true]`, `GET /v1/evals/retrieval` | Precision/recall of the input guard per threshold; retriever hit rate on the gold set |
-| `GET /v1/evals/scenarios`, `POST /v1/evals/scenarios` | The six validation scenarios; run them (real model calls) for a pass rate |
+| `GET /v1/evals/scenarios`, `POST /v1/evals/scenarios` | The six validation scenarios; run them (real model calls, `"judge": true` adds the LLM-judged metrics) for a pass rate. Needs the `evals` extra (DeepEval); without it these two answer 501 |
 | `POST /mcp` | The tools over MCP (streamable HTTP), for agents outside Rampart such as Claude Desktop or an IDE |
 
 The OpenAPI document is at `/openapi.json`.
 
 ## The command line
+
+The CLI is the next slice; until it lands, `python -m rampart.api` serves and the API covers indexing, triage,
+the audit log, tickets and the evaluations.
 
 ```
 rampart serve                     run the service
