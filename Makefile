@@ -38,7 +38,7 @@ serve:           ## run the service on RAMPART_HOST:RAMPART_PORT
 	$(BIN)/python -m rampart.api
 
 index:           ## embed the corpus into Qdrant (incremental)
-	$(BIN)/rampart index
+	$(BIN)/python -m rampart.rag.ingest
 
 corpus:          ## regenerate the corpus PDFs from the YAML specs (verifies every CVE against NVD)
 	$(BIN)/rampart build-corpus
@@ -50,7 +50,7 @@ eval:            ## signature-guard precision/recall and retrieval hit rate
 docker-up:       ## Qdrant + Rampart
 	docker compose up --build -d
 
-docker-down:
+docker-down:     ## stop the stack (volumes are kept)
 	docker compose down
 
 clean:

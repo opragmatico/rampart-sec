@@ -1,0 +1,21 @@
+# Only pyproject.toml, README.md, src/, data/ and docker/entrypoint.sh go into the image
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+.venv
+var
+tests
+docs
+data/corpus/specs
+data/corpus/SOURCES.md
+.deepeval
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov

@@ -108,9 +108,22 @@ rampart build-corpus              regenerate the PDFs, SOURCES.md and inventory.
 ## Docker
 
 ```bash
-docker compose up --build         # Qdrant + Rampart; the container indexes the corpus, then serves on :8765
-curl -s localhost:8765/readyz
+cp .env.example .env              # OPENAI_API_KEY and RAMPART_AUTH_TOKEN are required
+docker compose up --build -d      # Qdrant + Rampart; the container indexes the corpus, then serves on :8765
+curl -s localhost:8765/readyz     # 200 once indexed; `docker compose ps` shows the service healthy
+docker compose down               # keeps the volumes: the index, the audit log, tickets and checkpoints
 ```
+
+- **Indexing** runs before the service starts and is incremental, so a restart embeds nothing. If it fails
+  (no key, the provider down), the service still starts, `/readyz` answers 503 and the container stays
+  unhealthy until `POST /v1/corpus/index` succeeds. `RAMPART_SKIP_INDEX=1` skips the step.
+- **State** lives in two volumes: `qdrant_storage` (the vector store) and `rampart_var` (the audit log, tickets,
+  run checkpoints and HTTP caches).
+- **Both ports bind to 127.0.0.1.** To expose the service, put a TLS-terminating proxy in front of it: the
+  bearer token travels in a header.
+- **The image** (`docker/Dockerfile`) runs as a non-root user, logs JSON, and reports healthy only when ready.
+  DeepEval is left out to keep it lean, so the scenario endpoints answer 501. Build with
+  `RAMPART_EXTRAS=evals docker compose build` to include it.
 
 Agents outside Rampart can use the tools at `http://localhost:8765/mcp` with the bearer token.
 
