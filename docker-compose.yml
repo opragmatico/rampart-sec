@@ -1,0 +1,41 @@
+# Qdrant (the vector store) and Rampart (the REST API and the MCP endpoint).
+#   docker compose up --build -d
+# Secrets come from .env in this directory: OPENAI_API_KEY and RAMPART_AUTH_TOKEN are required.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.19.2   # the server line of the pinned qdrant-client
+    ports: ["127.0.0.1:6333:6333"]
+    volumes: ["qdrant_storage:/qdrant/storage"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  rampart:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        RAMPART_EXTRAS: ${RAMPART_EXTRAS:-}
+    image: rampart:local
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in .env}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+      RAMPART_AUTH_TOKEN: ${RAMPART_AUTH_TOKEN:?set RAMPART_AUTH_TOKEN in .env}
+      RAMPART_JUDGE_MODEL: ${RAMPART_JUDGE_MODEL:-gpt-4o-mini}
+      RAMPART_SKIP_INDEX: ${RAMPART_SKIP_INDEX:-0}
+    ports: ["127.0.0.1:8765:8765"]
+    volumes: ["rampart_var:/app/var"]   # audit log, tickets, checkpoints, caches
+    restart: unless-stopped
+
+volumes:
+  qdrant_storage:
+  rampart_var:

@@ -1,12 +1,15 @@
 """Ingestion job: PDFs -> pages -> chunks -> embeddings -> Qdrant. Idempotent and incremental.
 
 A document whose sha256 already sits in the collection is skipped; a changed document is
-deleted and re-embedded; nothing else is touched. Run it with `rampart index`.
+deleted and re-embedded; nothing else is touched. Run it with `python -m rampart.rag.ingest [--force]`
+(the container does before it serves), or through the API with `POST /v1/corpus/index`.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,8 +17,8 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 
-from ..logging import get_logger
-from ..settings import Settings
+from ..logging import configure_logging, get_logger
+from ..settings import Settings, get_settings
 from .store import CorpusStore
 
 log = get_logger(__name__)
@@ -78,7 +81,7 @@ def ingest(settings: Settings, store: CorpusStore | None = None, force: bool = F
     report = IngestReport()
     pdfs = sorted(settings.corpus_dir.glob("*.pdf"))
     if not pdfs:
-        raise FileNotFoundError(f"No PDFs in {settings.corpus_dir}. Run scripts/build_corpus.py first.")
+        raise FileNotFoundError(f"No PDFs in {settings.corpus_dir}. Build them with `python -m rampart.corpus.build`.")
     for pdf in pdfs:
         report.scanned += 1
         digest = sha256_of(pdf)
@@ -95,3 +98,23 @@ def ingest(settings: Settings, store: CorpusStore | None = None, force: bool = F
         log.info("ingest.done", doc=pdf.name, pages=len({c.metadata["page"] for c in chunks}), chunks=n)
     report.total_points = store.count()
     return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The ingestion job on its own; prints the report as JSON."""
+    ap = argparse.ArgumentParser(description="Ingest the corpus PDFs into Qdrant (incremental, idempotent).")
+    ap.add_argument("--force", action="store_true", help="re-embed unchanged documents too")
+    args = ap.parse_args(argv)
+    settings = get_settings()
+    configure_logging(settings.log_format, settings.log_level, settings.log_file)
+    store = CorpusStore(settings)
+    try:  # Qdrant local mode allows one client per path: close it before the service opens its own
+        report = ingest(settings, store, force=args.force)
+    finally:
+        store.close()
+    print(json.dumps(report.as_dict(), indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

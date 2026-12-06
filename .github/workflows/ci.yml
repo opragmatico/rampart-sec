@@ -29,3 +29,32 @@ jobs:
           ruff format --check src tests
       - name: Test (unit + recorded; no network, no tokens)
         run: pytest --cov --cov-report=term-missing
+
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          load: true
+          tags: rampart:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The container serves and refuses unauthenticated calls
+        run: |
+          docker run -d --name rampart -p 8765:8765 \
+            -e OPENAI_API_KEY=sk-ci-not-a-real-key -e RAMPART_AUTH_TOKEN=ci-token -e RAMPART_SKIP_INDEX=1 rampart:ci
+          for i in $(seq 1 30); do curl -sf localhost:8765/healthz && break; sleep 2; done
+          curl -sf localhost:8765/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8765/readyz)" = 503   # not indexed
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8765/v1/tools)" = 401
+          curl -sf -H 'Authorization: Bearer ci-token' localhost:8765/v1/tools | grep -q open_ticket
+      - name: Container logs
+        if: always()
+        run: docker logs rampart || true
