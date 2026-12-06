@@ -30,8 +30,11 @@ Design: [docs/DESIGN.md](docs/DESIGN.md). Guardrail flows: [docs/GUARDRAIL_FLOWS
 ```bash
 python3.13 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 cp .env.example .env            # fill in OPENAI_API_KEY and RAMPART_AUTH_TOKEN (TAVILY_API_KEY for advisory search)
-.venv/bin/python -m rampart.api # http://127.0.0.1:8765 — interactive docs at /docs
+.venv/bin/rampart serve         # http://127.0.0.1:8765 — interactive docs at /docs
 ```
+
+Or skip the service and work from the terminal: `rampart index`, then
+`rampart triage "Triage CVE-2026-85706 for our environment."` (see [the command line](#the-command-line)).
 
 Then, with `TOKEN` set to your `RAMPART_AUTH_TOKEN`, index the corpus once (it embeds the six PDFs into Qdrant
 local mode under `var/qdrant`, about 5 s of API time; a second call skips unchanged documents) and ask:
@@ -89,21 +92,33 @@ The OpenAPI document is at `/openapi.json`.
 
 ## The command line
 
-The CLI is the next slice; until it lands, `python -m rampart.api` serves and the API covers indexing, triage,
-the audit log, tickets and the evaluations.
+```
+rampart serve [--host H] [--port P]   run the service (the same as python -m rampart.api)
+rampart index [--force]               ingest the corpus PDFs into Qdrant (incremental, idempotent)
+rampart triage "question"             one run; asks for each ticket the agent proposes
+        [--thread T] [--approve | --decline [--reason R]]
+rampart resume THREAD                 decide on the tickets of a paused thread and finish its run
+        [--approve | --decline [--reason R]]
+rampart health                        the tools, the index and the configuration; exit 1 while not indexed
+rampart eval guardrail [--llm]        precision/recall of the signature guard (and the combined guard)
+rampart eval retrieval [--k K]        hit rate of the retriever on the gold set
+rampart eval scenarios                the validation suite against the real APIs; exit 1 on a failure
+        [--runs N] [--only 1,2] [--judge]
+rampart audit [--last N] [--run ID]   audit summary and recent runs, or one run with its guardrail log
+rampart tickets [--status S]          remediation tickets
+rampart build-corpus                  regenerate the PDFs, SOURCES.md and inventory.json from data/corpus/specs
+```
 
-```
-rampart serve                     run the service
-rampart index [--force]           ingest the corpus PDFs into Qdrant (incremental, idempotent)
-rampart triage "question"         one run, with the approval prompt
-rampart health                    check the tools and the index
-rampart eval guardrail [--llm]    precision/recall of the signature guard (and the combined guard)
-rampart eval retrieval            hit rate of the retriever on the gold set
-rampart eval scenarios [--runs N] the validation suite against the real APIs; exit code 1 on a failure
-rampart audit [--last N]          audit summary and recent runs
-rampart tickets                   remediation tickets
-rampart build-corpus              regenerate the PDFs, SOURCES.md and inventory.json from data/corpus/specs
-```
+Every report command takes `--json` (`triage` and `resume` print one object per agent call, in the API's
+`TriageResponse` shape). At a terminal, `triage` asks for each proposed ticket and for the reason of a decline;
+without a terminal and without `--approve`/`--decline` the thread stays paused, and `rampart resume` (or the
+API) decides later, since the pause lives in the checkpoint database. Logs go to `var/logs/rampart.jsonl` and,
+from WARNING up (everything with `-v`), to stderr, so stdout carries only the output. Exit codes: 0 the
+command ran, whatever the triage outcome; 1 a check failed (a failed run, a failing scenario, an unindexed
+corpus); 2 a usage or configuration error.
+
+In Qdrant local mode one process at a time can open the index: stop `rampart serve` before running `index`,
+`triage` or `eval retrieval` from another terminal, or point both at a Qdrant server with `QDRANT_URL`.
 
 ## Docker
 

@@ -124,8 +124,8 @@ def create_app(
     return app
 
 
-def main() -> None:
-    """`python -m rampart.api`: serve on RAMPART_HOST:RAMPART_PORT."""
+def main(host: str | None = None, port: int | None = None, *, reload: bool = False) -> None:
+    """`python -m rampart.api` and `rampart serve`: serve on RAMPART_HOST:RAMPART_PORT unless given others."""
     import uvicorn
 
     settings = get_settings()
@@ -135,7 +135,8 @@ def main() -> None:
     uvicorn.run(
         "rampart.api.app:create_app",
         factory=True,
-        host=settings.host,
-        port=settings.port,
+        host=host or settings.host,
+        port=port or settings.port,
+        reload=reload,
         log_level=settings.log_level.lower(),
     )
