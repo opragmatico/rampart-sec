@@ -35,7 +35,7 @@ test-live:       ## the six validation scenarios against the real APIs, scored b
 	$(BIN)/pytest -m live -v
 
 serve:           ## run the service on RAMPART_HOST:RAMPART_PORT
-	$(BIN)/rampart serve
+	$(BIN)/python -m rampart.api
 
 index:           ## embed the corpus into Qdrant (incremental)
 	$(BIN)/rampart index

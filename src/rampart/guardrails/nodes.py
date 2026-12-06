@@ -55,6 +55,18 @@ KNOWN_TOOLS = {
 }
 
 
+def has_citation(text: str) -> bool:
+    """Whether a text carries any `[Source: ...]` citation."""
+    return bool(_CITE_ANY.search(text))
+
+
+def citations(text: str) -> tuple[set[str], bool]:
+    """The tools a text cites, and whether it also cites a document: any source that is not a tool name, such as
+    `[Source: Vulnerability Management Policy p.2]`."""
+    captured = [c.strip().lower() for c in _CITE_TOOL.findall(text)]
+    return {c for c in captured if c in KNOWN_TOOLS}, any(c not in KNOWN_TOOLS for c in captured)
+
+
 def tool_text(msg: BaseMessage) -> str:
     """Text of a ToolMessage whose content may be a string or a list of content blocks."""
     c = msg.content
@@ -200,15 +212,13 @@ class Guards:
         log["softening_changes"] = changes[:8]
 
         # 3. citation presence
-        log["has_citation"] = bool(_CITE_ANY.search(text))
+        log["has_citation"] = has_citation(text)
         if not log["has_citation"]:
             text += CITATION_NOTE
 
         # 4. citation-evidence check: every cited tool must have answered in this run; a citation that
         #    names a document (anything that is not a tool name) needs the RAG tool to have run.
-        captured = [c.strip().lower() for c in _CITE_TOOL.findall(text)]
-        cited = {c for c in captured if c in KNOWN_TOOLS}
-        doc_cited = any(c not in KNOWN_TOOLS for c in captured)
+        cited, doc_cited = citations(text)
         called = set(state.get("tools_called") or [])
         uncalled = sorted(cited - called)
         if doc_cited and "query_private_database" not in called:
